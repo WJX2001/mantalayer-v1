@@ -1,0 +1,28 @@
+// SPDX-License-Identifier: UNLICENSED
+pragma solidity ^0.8.10;
+
+import "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {IStrategyBase} from "./IStrategyBase.sol";
+
+interface IStrategyManager {
+    function depositIntoStrategy(IStrategyBase strategy, IERC20 tokenAddress, uint256 amount) external returns (uint256 shares);
+
+    function depositIntoStrategyWithSignature(
+        IStrategyBase strategy,
+        IERC20 tokenAddress,
+        uint256 amount,
+        address staker, // 相当于授权给别人
+        uint256 expiry, // 过期时间
+        bytes memory signature
+    ) external returns (uint256 shares);
+
+    function removeShares(address staker, IStrategyBase strategy, uint256 shares) external;
+
+    function addShares(address staker, IERC20 mantaToken, IStrategyBase strategy, uint256 shares) external;
+
+    function withdrawSharesAsTokens(address recipient, IStrategyBase strategy,uint256 shares, IERC20 tokenAddress) external;
+
+    function stakerStrategyShares(address user, IStrategyBase strategy) external view returns (uint256 shares);
+
+
+}
