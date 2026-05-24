@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: UNLICENSED
 pragma solidity ^0.8.12;
 
-import "@/access/interfaces/IPausable.sol";
+import "../access/interfaces/IPausable.sol";
 
 
 contract Pausable is IPausable {

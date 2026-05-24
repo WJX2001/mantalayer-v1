@@ -3,12 +3,12 @@ pragma solidity ^0.8.10;
 
 import "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
+
 import "@openzeppelin-upgrades/contracts/proxy/utils/Initializable.sol";
-
-import "@/access/Pausable.sol";
-
+import "../../access/Pausable.sol";
 import "../interfaces/IStrategyBase.sol";
-import "../../access/interfaces/IPauserRegistry.sol";
+
+import "../interfaces/IStrategyManager.sol";
 
 contract StrategyBase is Initializable, IStrategyBase, Pausable {
     using SafeERC20 for IERC20;
@@ -17,8 +17,9 @@ contract StrategyBase is Initializable, IStrategyBase, Pausable {
     uint8 internal constant PAUSED_WITHDRAWALS = 1;
 
     uint256 internal constant SHARES_OFFSET = 1e3;
-
     uint256 internal constant BALANCE_OFFSET = 1e3;
+
+    IStrategyManager public immutable strategyManager;
 
     IERC20 public underlyingToken;
 
@@ -28,8 +29,16 @@ contract StrategyBase is Initializable, IStrategyBase, Pausable {
 
     uint256 public totalShares;
 
+    modifier onlyStrategyManager() {
+        require(
+            msg.sender == address(strategyManager),
+            "StrategyBase.onlyStrategyManager"
+        );
+        _;
+    }
 
-    constructor(){
+    constructor(IStrategyManager _strategyManager) {
+        strategyManager = _strategyManager;
         _disableInitializers();
     }
 
@@ -51,7 +60,16 @@ contract StrategyBase is Initializable, IStrategyBase, Pausable {
         _initializePauser(_pauserRegistry, UNPAUSE_ALL);
     }
 
-    function deposit(IERC20 token, uint256 amount) external returns (uint256) {
+    function deposit(
+        IERC20 token,
+        uint256 amount
+    )
+        external
+        virtual
+        override
+        onlyStrategyManager
+        returns (uint256 newShares)
+    {
         _beforeDeposit(token, amount);
 
         uint256 priorTotalShares = totalShares;
@@ -62,9 +80,12 @@ contract StrategyBase is Initializable, IStrategyBase, Pausable {
         uint256 virtualPriorTokenBalance = virtualTokenBalance - amount;
         newShares = (amount * virtualShareAmount) / virtualPriorTokenBalance;
 
-        require(newShares != 0, "StrategyBase.deposit: newShares cannot be zero");
-        totalShares = priorTotalShares + newShares;
+        require(
+            newShares != 0,
+            "StrategyBase.deposit: newShares cannot be zero"
+        );
 
+        totalShares = (priorTotalShares + newShares);
         return newShares;
     }
 
@@ -79,93 +100,139 @@ contract StrategyBase is Initializable, IStrategyBase, Pausable {
 
         require(
             amountShares <= priorTotalShares,
-            "StrategyBase.withdraw: amountShares must be less than or equal to totalShares"
+            "StrategyBase.withdraw: StrategyBase"
         );
 
         uint256 virtualPriorTotalShares = priorTotalShares + SHARES_OFFSET;
         uint256 virtualTokenBalance = _tokenBalance() + BALANCE_OFFSET;
 
-        uint256 amountToSend = (virtualTokenBalance * amountShares) / virtualPriorTotalShares;
+        uint256 amountToSend = (amountShares * virtualTokenBalance) /
+            virtualPriorTotalShares;
 
         totalShares = priorTotalShares - amountShares;
 
         _afterWithdrawal(recipient, token, amountToSend);
     }
 
-    function sharesToUnderlying(uint256 amountShares) external returns (uint256) {
+    function _beforeDeposit(IERC20 token, uint256 amount) internal virtual {
+        require(
+            token == underlyingToken,
+            "StrategyBase.deposit: Can only deposit underlyingToken"
+        );
+        require(
+            amount <= maxPerDeposit,
+            "StrategyBase: max per deposit exceeded"
+        );
+        require(
+            _tokenBalance() <= maxTotalDeposits,
+            "StrategyBase: max deposits exceeded"
+        );
+    }
+
+    function _beforeWithdrawal(
+        address recipient,
+        IERC20 token,
+        uint256 amountShares
+    ) internal virtual {
+        require(
+            token == underlyingToken,
+            "StrategyBase.withdraw: Can only withdraw the strategy token"
+        );
+    }
+
+    function _afterWithdrawal(
+        address recipient,
+        IERC20 token,
+        uint256 amountToSend
+    ) internal virtual {
+        token.safeTransfer(token, recipient, amountToSend);
+    }
+
+    function explanation()
+        external
+        pure
+        virtual
+        override
+        returns (string memory)
+    {
+        return
+            "Base Strategy implementation to inherit from for more complex implementations";
+    }
+
+    function sharesToUnderlyingView(
+        uint256 amountShares
+    ) public view virtual override returns (uint256) {
+        uint256 virtualTotalShares = totalShares + SHARES_OFFSET;
+        uint256 virtualTokenBalance = _tokenBalance() + BALANCE_OFFSET;
+
+        return (amountShares * virtualTokenBalance) / virtualTotalShares;
+    }
+
+    function sharesToUnderlying(
+        uint256 amountShares
+    ) public view virtual override returns (uint256) {
         return sharesToUnderlyingView(amountShares);
     }
 
-    function underlyingToShares(uint256 amountUnderlying) external returns (uint256){
-        return underlyingToSharesView(amountUnderlying);
-    }
-
-    function userUnderlying(address user) external returns (uint256){
-        return 0;
-    }
-
-    function shares(address user) external view returns (uint256){
-        return 0;
-    }
-
-    function sharesToUnderlyingView(uint256 amountShares) external view returns (uint256){
-        uint256 virtualTotalShares = totalShares + SHARES_OFFSET;
-        uint256 virtualTokenBalance = _tokenBalance() + BALANCE_OFFSET;
-        return (virtualTokenBalance * amountShares) / virtualTotalShares;
-    }
-
-    function underlyingToSharesView(uint256 amountUnderlying) external view returns (uint256){
+    function underlyingToSharesView(
+        uint256 amountUnderlying
+    ) public view virtual override returns (uint256) {
         uint256 virtualTotalShares = totalShares + SHARES_OFFSET;
         uint256 virtualTokenBalance = _tokenBalance() + BALANCE_OFFSET;
         return (amountUnderlying * virtualTotalShares) / virtualTokenBalance;
     }
 
-    function shares(address user) external view returns (uint256){
-        return 0; // strategyManager 获取
+    function underlyingToShares(
+        uint256 amountUnderlying
+    ) external view virtual override returns (uint256) {
+        return underlyingToSharesView(amountUnderlying);
     }
 
-    function explanation() external pure virtual override returns (string memory) {
-        return "Base Strategy implementation to inherit from for more complex implementations";
+    function userUnderlyingView(
+        address user
+    ) external view virtual override returns (uint256) {
+        return sharesToUnderlyingView(shares(user));
     }
 
-    function getDepositLimits() external view returns (uint256, uint256) {
-        return (maxPerDeposit,maxTotalDeposits);
+    function userUnderlying(
+        address user
+    ) external virtual override returns (uint256) {
+        return sharesToUnderlying(shares(user));
     }
 
-    function setDepositLimits(uint256 newMaxPerDeposit, uint256 newMaxTotalDeposits) external {
-        _setDepositLimits(newMaxPerDeposit, newMaxTotalDeposits);
+    function shares(
+        address user
+    ) public view virtual override returns (uint256) {
+        return
+            strategyManager.stakerStrategyShares(
+                user,
+                IStrategyBase(address(this))
+            );
     }
 
-    function _beforeDeposit(IERC20 token, uint256 amount) internal virtual {
-        require(token == underlyingToken, "StrategyBase.deposit: Can only deposit underlyingToken");
-        require(amount <= maxPerDeposit, "StrategyBase: max per deposit exceeded");
-        require(_tokenBalance() <= maxTotalDeposits, "StrategyBase: max deposits exceeded");
-    }
-
-    function _beforeWithdrawal(address recipient, IERC20 token, uint256 amountShares) internal virtual {
-        require(token == underlyingToken, "StrategyBase.withdraw: Can only withdraw underlyingToken");
-        require(recipient != address(0), "StrategyBase.withdraw: recipient is zero address");
-    }
-
-    function _afterWithdrawal(address recipient, IERC20 token, uint256 amountToSend) internal virtual {
-        token.safeTransfer(recipient, amountToSend);
-    }
-
-
-
-    function _setDepositLimits(uint256 newMaxPerDeposit, uint256 newMaxTotalDeposits) internal {
+    function _setDepositLimits(
+        uint256 newMaxPerDeposit,
+        uint256 newMaxTotalDeposits
+    ) internal {
         emit MaxPerDepositUpdated(maxPerDeposit, newMaxPerDeposit);
         emit MaxTotalDepositsUpdated(maxTotalDeposits, newMaxTotalDeposits);
+
         require(
             newMaxPerDeposit <= newMaxTotalDeposits,
             "StrategyBase._setDepositLimits: maxPerDeposit exceeds maxTotalDeposits"
         );
+
         maxPerDeposit = newMaxPerDeposit;
         maxTotalDeposits = newMaxTotalDeposits;
     }
+    
+    function getDepositLimits() external view returns (uint256, uint256) {
+        return (maxPerDeposit, maxTotalDeposits);
+    }
 
-
-    function _tokenBalance() internal view virtural returns (uint256) {
+    function _tokenBalance() internal view virtual returns (uint256) {
         return underlyingToken.balanceOf(address(this));
     }
+
+    uint256[100] private __gap;
 }

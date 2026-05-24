@@ -1,0 +1,13 @@
+{
+  "solidity.remappings": [
+    "@openzeppelin/=lib/openzeppelin-contracts/",
+    "@openzeppelin-upgrades/=lib/openzeppelin-contracts-upgradeable/",
+    "forge-std/=lib/forge-std/src/",
+    "@/=src/",
+    "@script/=script/",
+    "@test/=test/"
+  ],
+  "solidity.packageDefaultDependenciesDirectory": "lib",
+  "solidity.monoRepoSupport": false,
+  "solidity.compileUsingRemoteVersion": "v0.8.10"
+}

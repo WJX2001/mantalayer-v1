@@ -20,9 +20,43 @@ interface IStrategyManager {
 
     function addShares(address staker, IERC20 mantaToken, IStrategyBase strategy, uint256 shares) external;
 
-    function withdrawSharesAsTokens(address recipient, IStrategyBase strategy,uint256 shares, IERC20 tokenAddress) external;
+    function withdrawSharesAsTokens(address recipient, IStrategyBase strategy, uint256 shares, IERC20 tokenAddress) external;
 
     function stakerStrategyShares(address user, IStrategyBase strategy) external view returns (uint256 shares);
 
+    function getDeposits(address staker) external view returns (IStrategyBase[] memory, uint256[] memory);
+
+    function stakerStrategyListLength(address staker) external view returns (uint256);
+
+    function addStrategiesToDepositWhitelist(
+        IStrategyBase[] calldata strategiesToWhitelist,
+        bool[] calldata thirdPartyTransfersForbiddenValues // 是否禁止第三方质押
+    ) external;
+
+    function removeStrategiesFromDepositWhitelist(
+        IStrategyBase[] calldata strategiesToRemoveFromWhitelist
+    ) external;
+
+    function strategyWhitelister() external view returns (address);
+
+    function thirdPartyTransfersForbidden(IStrategyBase strategy) external view returns (bool);
+
+    struct DeprecatedStruct_WithdrawerAndNonce {
+        address withdrawer;
+        uint96 nonce;
+    }
+
+    struct DeprecatedStruct_QueuedWithdrawal {
+        IStrategyBase[] strategies;
+        uint256[] shares;
+        address staker;
+        DeprecatedStruct_WithdrawerAndNonce withdrawerAndNonce;
+        uint32 withdrawalStartBlock;
+        address delegatedAddress;
+    }
+
+    function migrateQueuedWithdrawal(DeprecatedStruct_QueuedWithdrawal memory queuedWithdrawal) external returns (bool, bytes32);
+
+    function calculateWithdrawalRoot(DeprecatedStruct_QueuedWithdrawal memory queuedWithdrawal) external pure returns (bytes32);
 
 }
