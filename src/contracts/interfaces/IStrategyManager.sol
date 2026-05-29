@@ -5,6 +5,12 @@ import "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {IStrategyBase} from "./IStrategyBase.sol";
 
 interface IStrategyManager {
+
+    
+    event StrategyWhitelisterChanged(address previousAddress, address newAddress);
+
+    event Deposit(address staker, IERC20 mantaToken, IStrategyBase strategy, uint256 shares);
+    
     function depositIntoStrategy(IStrategyBase strategy, IERC20 tokenAddress, uint256 amount) external returns (uint256 shares);
 
     function depositIntoStrategyWithSignature(
